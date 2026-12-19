@@ -1,0 +1,13 @@
+[package]
+name = "xdp-watch"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Bounded per-flow packet limiting, trace replay and a loopback Prometheus exporter"
+authors = ["Ajay Mekala <198168900+mekala27-45@users.noreply.github.com>"]
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"

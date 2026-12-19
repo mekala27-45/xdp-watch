@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy
+      - name: Show the formatting patch
+        run: |
+          cargo fmt --all
+          git diff --no-color -- '*.rs'
+          git restore --worktree -- '*.rs'
+      - name: Check the crate
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run tests
+        if: always()
+        run: cargo test --locked --all-targets
