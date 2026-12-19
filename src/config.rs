@@ -6,6 +6,7 @@ use xdp_watch::Limits;
 
 pub const USAGE: &str = "\
 xdp-watch replay [LIMITS] < packets.txt
+xdp-watch compare --candidate-flows N [LIMITS] < packets.txt
 xdp-watch serve --forward IP:PORT [--listen IP:PORT] [--metrics IP:PORT] [LIMITS]
 
 LIMITS: --rate 100 --burst 20 --max-flows 4096 --idle-secs 60
@@ -14,6 +15,9 @@ Replay rows: milliseconds tcp|udp source:port destination:port";
 
 pub enum Mode {
     Replay,
+    Compare {
+        candidate: Limits,
+    },
     Serve {
         listen: SocketAddr,
         forward: SocketAddr,
@@ -32,15 +36,16 @@ fn parse<T: FromStr>(value: &str, flag: &str) -> Result<T, String> {
 
 impl Config {
     pub fn load(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let command = args.next().ok_or("expected replay or serve")?;
+        let command = args.next().ok_or("expected replay, compare or serve")?;
         let serve = match command.as_str() {
             "serve" => true,
-            "replay" => false,
+            "replay" | "compare" => false,
             _ => return Err(format!("unknown command {command}")),
         };
         let mut rate = 100;
         let mut burst = 20;
         let mut slots = 4096;
+        let mut candidate_slots = None;
         let mut idle = 60;
         let mut listen = SocketAddr::from(([127, 0, 0, 1], 9000));
         let mut metrics = SocketAddr::from(([127, 0, 0, 1], 9108));
@@ -55,6 +60,9 @@ impl Config {
                 "--rate" => rate = parse(&value, &flag)?,
                 "--burst" => burst = parse(&value, &flag)?,
                 "--max-flows" => slots = parse(&value, &flag)?,
+                "--candidate-flows" if command == "compare" => {
+                    candidate_slots = Some(parse(&value, &flag)?);
+                }
                 "--idle-secs" => idle = parse(&value, &flag)?,
                 "--listen" if serve => listen = parse(&value, &flag)?,
                 "--metrics" if serve => metrics = parse(&value, &flag)?,
@@ -75,6 +83,11 @@ impl Config {
                 listen,
                 forward,
                 metrics,
+            }
+        } else if command == "compare" {
+            let slots = candidate_slots.ok_or("compare requires --candidate-flows")?;
+            Mode::Compare {
+                candidate: Limits::new(rate, burst, slots, Duration::from_secs(idle))?,
             }
         } else {
             Mode::Replay
@@ -100,6 +113,13 @@ mod tests {
             "replay --max-flows 0",
             "replay --rate 2 --rate 4",
             "replay --metrics 127.0.0.1:0",
+            "replay --candidate-flows 2",
+            "compare",
+            "compare --candidate-flows 0",
+            "compare --candidate-flows nope",
+            "compare --candidate-flows 2 --candidate-flows 3",
+            "compare --candidate-flows 2 --forward 127.0.0.1:9001",
+            "serve --forward 127.0.0.1:9001 --candidate-flows 2",
             "serve",
             "serve --forward 127.0.0.1:9000",
             "serve --forward 127.0.0.1:0",
