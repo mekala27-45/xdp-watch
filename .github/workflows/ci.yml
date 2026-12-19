@@ -21,13 +21,11 @@ jobs:
           persist-credentials: false
       - name: Install pinned toolchain
         run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy
-      - name: Show the formatting patch
-        run: |
-          cargo fmt --all
-          git diff --no-color -- '*.rs'
-          git restore --worktree -- '*.rs'
-      - name: Check the crate
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run tests
-        if: always()
         run: cargo test --locked --all-targets
+      - name: Replay the example
+        run: cargo run --locked --quiet -- replay --rate 2 --burst 2 --max-flows 2 --idle-secs 2 < examples/flows.txt

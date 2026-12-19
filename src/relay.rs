@@ -47,7 +47,10 @@ fn request(stream: &mut TcpStream) -> io::Result<&'static str> {
         }
         used += n;
         if buf[..used].windows(4).any(|w| w == b"\r\n\r\n") {
-            let line = buf[..used].split(|&b| b == b'\r').next().unwrap_or_default();
+            let line = buf[..used]
+                .split(|&b| b == b'\r')
+                .next()
+                .unwrap_or_default();
             let fields: Vec<_> = line.split(|&b| b == b' ').collect();
             if fields.len() != 3 || !matches!(fields[2], b"HTTP/1.0" | b"HTTP/1.1") {
                 return Ok("400 Bad Request");
@@ -108,17 +111,19 @@ pub fn serve(
         send_errors: 0,
     }));
     let scrape = Arc::clone(&shared);
-    thread::Builder::new().name("metrics".into()).spawn(move || {
-        for connection in http.incoming() {
-            match connection {
-                Ok(stream) => {
-                    // A failed scrape must not stop the forwarding loop.
-                    let _ = respond(stream, &scrape);
+    thread::Builder::new()
+        .name("metrics".into())
+        .spawn(move || {
+            for connection in http.incoming() {
+                match connection {
+                    Ok(stream) => {
+                        // A failed scrape must not stop the forwarding loop.
+                        let _ = respond(stream, &scrape);
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(100)),
                 }
-                Err(_) => thread::sleep(Duration::from_millis(100)),
             }
-        }
-    })?;
+        })?;
     eprintln!("listen={destination} metrics={endpoint} forward={forward}");
     let mut data = [0_u8; 65_536];
     loop {
