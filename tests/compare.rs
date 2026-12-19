@@ -43,6 +43,37 @@ fn a_larger_table_can_change_which_packets_get_through() {
 }
 
 #[test]
+fn a_rate_limited_hit_refreshes_idle_time_in_both_tables() {
+    // A's first packet is 1 s old when C arrives, but its last hit is only 500 ms old.
+    let input = concat!(
+        "0 udp 127.0.0.1:4000 127.0.0.1:9000\n",
+        "500 udp 127.0.0.1:4000 127.0.0.1:9000\n",
+        "999 udp 127.0.0.1:4001 127.0.0.1:9000\n",
+        "1000 udp 127.0.0.1:4002 127.0.0.1:9000\n",
+    );
+    let nonzero = |trace: &str| {
+        run(PAIR, trace)
+            .lines()
+            .skip(1)
+            .filter(|row| !row.ends_with(",0"))
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let mut expected = [
+        "allow,allow,1",
+        "rate_limited,rate_limited,1",
+        "at_capacity,allow,1",
+        "at_capacity,at_capacity,1",
+    ];
+    assert_eq!(nonzero(input), expected);
+
+    // At 1,500 ms, A expires in both tables. The previous miss did not reserve C.
+    let retry = format!("{input}1500 udp 127.0.0.1:4002 127.0.0.1:9000\n");
+    expected[0] = "allow,allow,2";
+    assert_eq!(nonzero(&retry), expected);
+}
+
+#[test]
 fn empty_trace_reports_all_nine_zeroes() {
     let csv = run(PAIR, "# no packets\n\n");
     assert_eq!(csv.lines().count(), 10);

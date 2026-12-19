@@ -95,7 +95,11 @@ fn main() -> ExitCode {
     };
     let limits = config.limits;
     let result = match config.mode {
-        Mode::Replay => replay(io::stdin().lock(), io::stdout().lock(), Limiter::new(limits)),
+        Mode::Replay => replay(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            Limiter::new(limits),
+        ),
         Mode::Compare { candidate } => compare(
             io::stdin().lock(),
             io::stdout().lock(),
