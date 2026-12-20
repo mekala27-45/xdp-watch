@@ -1,6 +1,8 @@
+mod compare;
 mod config;
 mod relay;
 
+use compare::Comparison;
 use config::{Config, Mode, USAGE};
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
@@ -32,7 +34,10 @@ fn parse_row(line: &str) -> Result<(Duration, Flow), &'static str> {
     Ok((now, flow))
 }
 
-fn replay(mut input: impl BufRead, mut out: impl Write, mut gate: Limiter) -> io::Result<()> {
+fn read_trace(
+    mut input: impl BufRead,
+    mut observe: impl FnMut(u64, Duration, Flow) -> io::Result<()>,
+) -> io::Result<()> {
     let mut line = String::new();
     let mut row = 0_u64;
     loop {
@@ -50,9 +55,23 @@ fn replay(mut input: impl BufRead, mut out: impl Write, mut gate: Limiter) -> io
             continue;
         }
         let (at, flow) = parse_row(&line).map_err(invalid)?;
-        let outcome = gate.decide(flow, at).map_err(|e| invalid(&e.to_string()))?;
-        writeln!(out, "{row} {}", outcome.label())?;
+        observe(row, at, flow).map_err(|e| io::Error::new(e.kind(), format!("line {row}: {e}")))?;
     }
+    Ok(())
+}
+
+fn compare(input: impl BufRead, out: impl Write, mut pair: Comparison) -> io::Result<()> {
+    read_trace(input, |_, at, flow| {
+        pair.observe(flow, at).map_err(io::Error::other)
+    })?;
+    pair.write_csv(out)
+}
+
+fn replay(input: impl BufRead, mut out: impl Write, mut gate: Limiter) -> io::Result<()> {
+    read_trace(input, |row, at, flow| {
+        let outcome = gate.decide(flow, at).map_err(io::Error::other)?;
+        writeln!(out, "{row} {}", outcome.label())
+    })?;
     let m = gate.metrics();
     writeln!(
         out,
@@ -74,14 +93,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let gate = Limiter::new(config.limits);
+    let limits = config.limits;
     let result = match config.mode {
-        Mode::Replay => replay(io::stdin().lock(), io::stdout().lock(), gate),
+        Mode::Replay => replay(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            Limiter::new(limits),
+        ),
+        Mode::Compare { candidate } => compare(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            Comparison::new(limits, candidate),
+        ),
         Mode::Serve {
             listen,
             forward,
             metrics,
-        } => relay::serve(listen, forward, metrics, gate),
+        } => relay::serve(listen, forward, metrics, Limiter::new(limits)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

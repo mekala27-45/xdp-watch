@@ -39,6 +39,27 @@ Packet 3 spends no credit because the first two packets drained its bucket. Pack
 
 Each [input row](examples/flows.txt) contains elapsed milliseconds, `tcp` or `udp`, a source socket address and a destination socket address. Use brackets around IPv6 addresses. Each packet costs one token regardless of size. Blank lines and lines beginning with `#` are ignored. Output uses physical line numbers. A malformed row, a clock reversal or a row longer than 1,024 bytes including the newline stops replay with a nonzero exit.
 
+## Compare two table sizes
+
+Would doubling the number of slots let more packets through? On [this four-packet trace](examples/capacity.txt), each table allows two packets. Only one of those packets is the same.
+
+```sh
+cargo run --locked --quiet -- compare --max-flows 1 --candidate-flows 2 --rate 1 --burst 1 --idle-secs 1 < examples/capacity.txt
+```
+
+| Time | Flow | One slot | Two slots |
+| ---: | :--- | :--- | :--- |
+| 0 ms | A | allow | allow |
+| 800 ms | B | at_capacity | allow |
+| 900 ms | B | at_capacity | rate_limited |
+| 1,000 ms | B | allow | rate_limited |
+
+At 1,000 ms, A expires. The smaller table admits B for the first time with a full bucket. The larger table already spent B's token at 800 ms. It has earned only 0.2 tokens since then.
+
+The command reads the trace once and runs [two independent limiters](src/compare.rs) with the same rate, burst and idle timeout. It prints a CSV with one row per pair of decisions, including zero counts. Each row has the baseline decision, the candidate decision and the packet count. Sum the nine counts to recover the input packet count. Invalid input stops the comparison before it writes the CSV.
+
+Memory scales with the two flow limits. The comparison keeps nine counters and no packet history. Use `replay` to identify specific lines in either configuration.
+
 ## Run a local relay
 
 Start a receiver in the first terminal. This short Python example only demonstrates the receiving application.
